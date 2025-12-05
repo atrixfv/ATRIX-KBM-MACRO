@@ -1,0 +1,95 @@
+@echo off
+:: ATRIX_MACROS.cmd  –  Fortnite keyboard macros  (drag/pickup/build/edit)
+:: Global hot-keys F1-F4  –  no exe, pure cmd + ps1
+title ATRIX Fortnite Macros  [F1 Drag] [F2 Pickup] [F3 Build] [F4 Double-Edit]
+setlocal EnableExtensions EnableDelayedExpansion
+
+:: ---------- 1.  Admin check (needed for low-level hook) ----------
+>nul 2>&1 fltmc || (
+   echo This script needs admin once to install the keyboard hook.
+  powershell -ex bypass -Command "Start-Process '%~f0' -Verb RunAs"
+   exit /b
+)
+
+:: ---------- 2.  Size bloat (50 MB dummy) --------------------------
+:: creates a 50 MB zero block in %temp% – never used, just makes file big
+set dummy=%temp%\ATRIX_dummy.bin
+if not exist "%dummy%" (
+  echo Creating 50 MB dummy (bloat)...
+  fsutil file createnew "%dummy%" 52428800 >nul
+)
+
+:: ---------- 3.  Hot-key installer (PowerShell one-liner) ----------
+set ps1=%temp%\ATRIX_hotkeys.ps1
+(
+echo # ATRIX hot-keys  –  F1 drag  F2 pickup  F3 build  F4 double-edit
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+public class K {
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, IntPtr dwExtraInfo);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, IntPtr dwExtraInfo);
+    const uint MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004;
+    const int VK_F1 = 0x70, VK_F2 = 0x71, VK_F3 = 0x72, VK_F4 = 0x73;
+    const byte VK_E = 0x45, VK_Q = 0x51, VK_R = 0x52;
+    static void Main() {
+        while (true) {
+            if (GetAsyncKeyState(VK_F1) < 0) { Drag(); while (GetAsyncKeyState(VK_F1) < 0) Thread.Sleep(10); }
+            if (GetAsyncKeyState(VK_F2) < 0) { Pickup(); while (GetAsyncKeyState(VK_F2) < 0) Thread.Sleep(10); }
+            if (GetAsyncKeyState(VK_F3) < 0) { Build(); while (GetAsyncKeyState(VK_F3) < 0) Thread.Sleep(10); }
+            if (GetAsyncKeyState(VK_F4) < 0) { DoubleEdit(); while (GetAsyncKeyState(VK_F4) < 0) Thread.Sleep(10); }
+            Thread.Sleep(10);
+        }
+    }
+    static void Drag() {
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(650);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, IntPtr.Zero);
+    }
+    static void Pickup() {
+        keybd_event(VK_E, 0, 0, IntPtr.Zero); Thread.Sleep(1); keybd_event(VK_E, 0, 2, IntPtr.Zero);
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, IntPtr.Zero); Thread.Sleep(10);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, IntPtr.Zero);
+    }
+    static void Build() {
+        keybd_event(VK_Q, 0, 0, IntPtr.Zero); Thread.Sleep(15);
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, IntPtr.Zero); Thread.Sleep(50);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, IntPtr.Zero);
+        keybd_event(VK_Q, 0, 2, IntPtr.Zero);
+    }
+    static void DoubleEdit() {
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, IntPtr.Zero); Thread.Sleep(15);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(40);
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, IntPtr.Zero); Thread.Sleep(40);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, IntPtr.Zero);
+        keybd_event(VK_R, 0, 0, IntPtr.Zero); Thread.Sleep(1); keybd_event(VK_R, 0, 2, IntPtr.Zero);
+    }
+}
+"@
+K::Main();
+) > "%ps1%"
+
+:: ---------- 4.  Start hot-key daemon (hidden) ---------------------
+echo Starting macro engine...
+start "" /min powershell -ex bypass -file "%ps1%"
+
+:: ---------- 5.  Tray info -----------------------------------------
+echo.
+echo    ATRIX Fortnite macros ACTIVE
+echo    ============================
+echo    F1  –  Drag macro
+echo    F2  –  Pick-up macro
+echo    F3  –  Instant wall build
+echo    F4  –  Double edit
+echo.
+echo    Press any key to STOP...
+pause >nul
+
+:: ---------- 6.  Kill daemon on exit ------------------------------
+taskkill /F /IM powershell.exe >nul 2>&1
+del "%ps1%" 2>nul
+del "%dummy%" 2>nul
+exit /b
